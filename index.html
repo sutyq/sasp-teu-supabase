@@ -266,6 +266,26 @@ const ACTION_META = {
   delete: { color: '#ef4444', label: 'Smazáno', icon: <Icons.Trash size={12} /> },
 };
 
+// Úprava vozidla, při které se nezměnil žádný obsah (jen updated_at / updated_by) = tlačítko Ověřit.
+const VERIFY_META = { color: '#10b981', label: 'Ověřeno', icon: <Icons.Check size={12} /> };
+function isVerifyLog(log) {
+  if (log.action !== 'update' || log.entity_type !== 'vehicle') return false;
+  const ch = log.changes || {};
+  const before = ch.before || ch.old, after = ch.after || ch.new;
+  if (!before || !after) return false;
+  const skip = new Set(['updated_at', 'updated_by']);
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  for (const k of keys) {
+    if (skip.has(k)) continue;
+    if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) return false;
+  }
+  return true;
+}
+function logActionMeta(log) {
+  if (isVerifyLog(log)) return VERIFY_META;
+  return ACTION_META[log.action] || { color: '#94a3b8', label: log.action, icon: null };
+}
+
 // Legacy fallback list — dynamic fleet from `response_vehicles` table is used at runtime.
 const ALL_RESPONSE_CARS = ['Comet', 'Dominator', 'Vigero', 'Gauntlet', 'STX'];
 
@@ -294,7 +314,7 @@ const RANK_META = {
   'Junior': { color: '#64748b', bg: 'bg-slate-600/10',  border: 'border-slate-500/25',  text: 'text-slate-400' },
 };
 
-const APP_VERSION = '0.9';
+const APP_VERSION = '0.9.1';
 
 // Datum (RRRR-MM-DD) -> '5. 11. 2026'
 function formatCzDate(v) {
@@ -916,7 +936,7 @@ function VehicleHistoryList({ vehicleId }) {
     setLoading(true);
     (async () => {
       const { data: log, error: logErr } = await supabase.from('activity_log')
-        .select('id, action, actor_email, created_at, changes')
+        .select('id, action, actor_email, created_at, entity_type, changes')
         .eq('entity_type', 'vehicle')
         .eq('entity_id', vehicleId)
         .order('created_at', { ascending: false })
@@ -958,8 +978,8 @@ function VehicleHistoryList({ vehicleId }) {
   return (
     <div className="space-y-2">
       {entries.map(log => {
-        const am = ACTION_META[log.action] || { color: '#94a3b8', label: log.action, icon: null };
-        const hasChanges = log.changes && (log.changes.before || log.changes.after || log.changes.old || log.changes.new);
+        const am = logActionMeta(log);
+        const hasChanges = !isVerifyLog(log) && log.changes && (log.changes.before || log.changes.after || log.changes.old || log.changes.new);
         const expanded = expandedIds.has(log.id);
         return (
           <div key={log.id} className="rounded-md glass border border-sasp-glow/10">
@@ -2858,10 +2878,10 @@ function AdminPanel({ open, onClose, currentUserEmail, staleBefore, onStaleBefor
               ) : (
                 <div className="space-y-2">
                   {filteredLog.map(log => {
-                    const am = ACTION_META[log.action] || { color: '#94a3b8', label: log.action, icon: null };
+                    const am = logActionMeta(log);
                     const em = ENTITY_META[log.entity_type] || { label: log.entity_type, icon: null };
                     const expanded = expandedLogs.has(log.id);
-                    const hasChanges = log.changes && (log.changes.before || log.changes.after || log.changes.old || log.changes.new);
+                    const hasChanges = !isVerifyLog(log) && log.changes && (log.changes.before || log.changes.after || log.changes.old || log.changes.new);
                     return (
                       <div key={log.id} className="rounded-md glass border border-sasp-glow/10">
                         <div className="flex items-center gap-3 p-3">
@@ -3427,6 +3447,14 @@ function FleetEditor({ open, item, existingNames, onClose, onSaved }) {
 // CHANGELOG
 // ============================================================
 const CHANGELOG = [
+  {
+    version: '0.9.1',
+    date: '9. 12. 2026',
+    changes: [
+      { type: 'change', text: 'Tlačítko na štítku Neověřeno se jmenuje Ověřit.' },
+      { type: 'change', text: 'V historii vozidla a v activity logu je ověření vidět jako „Ověřeno“ (dřív prázdné „Upraveno“ bez detailů).' },
+    ],
+  },
   {
     version: '0.9',
     date: '9. 12. 2026',
