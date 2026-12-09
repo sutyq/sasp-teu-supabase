@@ -10,7 +10,8 @@
 -- Další soubory (05–10) přidávají admin funkce a pozdější změny. Jejich obsah
 -- už je tady zahrnutý tam, kde ho schéma potřebuje (current_user_is_admin,
 -- hodnost Junior, zamčený log_activity), ale spuštění navíc nic nerozbije.
--- Pořadí pro nové nasazení: 01 → 02 (seed) → 05 → 06 (část 1) → 07 → 08.
+-- Pořadí pro nové nasazení: 01 → 02 (seed) → 05 → 06 (část 1) → 07 → 08 → 11.
+-- Tabulka app_settings (datum pro štítek "Neověřeno") je až v 11-app-settings.sql.
 -- Soubory 03, 04 a 09 jsou historické migrace; 01 už je obsahuje.
 -- =====================================================
 

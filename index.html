@@ -294,7 +294,21 @@ const RANK_META = {
   'Junior': { color: '#64748b', bg: 'bg-slate-600/10',  border: 'border-slate-500/25',  text: 'text-slate-400' },
 };
 
-const APP_VERSION = '0.8';
+const APP_VERSION = '0.9';
+
+// Datum (RRRR-MM-DD) -> '5. 11. 2026'
+function formatCzDate(v) {
+  if (!v) return '';
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(v + 'T00:00:00') : new Date(v);
+  return isNaN(d) ? '' : d.toLocaleDateString('cs-CZ');
+}
+
+// Vozidlo je "neověřené", pokud jeho poslední úprava předchází datu staleBefore.
+function isStale(v, staleBefore) {
+  if (!staleBefore || !v.updated_at) return false;
+  const cutoff = new Date(staleBefore + 'T00:00:00');
+  return !isNaN(cutoff) && new Date(v.updated_at) < cutoff;
+}
 const STORAGE_KEY_PINNED = 'teu_pinned_v1';
 const STORAGE_KEY_SEEN_VERSION = 'teu_seen_version_v1';
 
@@ -716,7 +730,9 @@ function ImageLightbox({ image, onClose }) {
   );
 }
 
-function VehicleCard({ v, pinned, onTogglePin, isOfficer, isAdmin, onEdit, onDelete, onHistory, onZoom }) {
+function VehicleCard({ v, pinned, onTogglePin, isOfficer, isAdmin, onEdit, onDelete, onHistory, onZoom, staleBefore, onVerify }) {
+  const [verifying, setVerifying] = useState(false);
+  const stale = isStale(v, staleBefore);
   const isNonLocator = !!v.non_locator;
   const tierMeta = TIER_META[v.tier] || TIER_META['A'];
 
@@ -790,6 +806,27 @@ function VehicleCard({ v, pinned, onTogglePin, isOfficer, isAdmin, onEdit, onDel
             <TierBadge tier={v.tier} size="sm" />
           )}
         </div>
+        {stale && (
+          <div className="absolute bottom-2 left-2 right-2 z-[2] flex items-center gap-1.5 flex-wrap">
+            <div title={`Poslední úprava: ${formatCzDate(v.updated_at)}`}
+                 className="inline-flex items-center gap-1 px-2 h-6 rounded-md font-mono font-bold text-[10px] tracking-wider uppercase
+                            bg-orange-500/25 border border-orange-400/55 text-orange-200"
+                 style={{ boxShadow: '0 0 12px rgba(249,115,22,0.35)' }}>
+              <Icons.AlertTriangle size={10} />
+              Neověřeno od {formatCzDate(staleBefore)}
+            </div>
+            {isOfficer && (
+              <button disabled={verifying}
+                      onClick={async () => { setVerifying(true); try { await onVerify(v); } finally { setVerifying(false); } }}
+                      title="Označit jako zkontrolované (zapíše se do logu)"
+                      className="inline-flex items-center gap-1 px-2 h-6 rounded-md font-mono font-bold text-[10px] tracking-wider uppercase transition
+                                 bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/35 disabled:opacity-50">
+                <Icons.Check size={10} />
+                Ověřeno
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="p-3 md:p-4 space-y-3 flex-1 flex flex-col">
@@ -2171,8 +2208,10 @@ function BackupTab({ currentUserEmail }) {
 // ============================================================
 // ADMIN PANEL - správa officerů + audit log
 // ============================================================
-function AdminPanel({ open, onClose, currentUserEmail }) {
+function AdminPanel({ open, onClose, currentUserEmail, staleBefore, onStaleBeforeChange }) {
   const [tab, setTab] = useState('officers');  // 'officers' | 'activity'
+  const [staleDraft, setStaleDraft] = useState('');
+  const [staleSaving, setStaleSaving] = useState(false);
 
   const [officers, setOfficers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -2276,6 +2315,17 @@ function AdminPanel({ open, onClose, currentUserEmail }) {
   useEffect(() => {
     if (open && tab === 'reset') loadResetCounts();
   }, [open, tab]);
+
+  useEffect(() => { setStaleDraft(staleBefore || ''); }, [staleBefore, open]);
+
+  async function saveStaleBefore(value) {
+    setStaleSaving(true); setError('');
+    const { error } = await supabase.from('app_settings')
+      .upsert({ key: 'stale_before', value, updated_at: new Date().toISOString(), updated_by: currentUserEmail || null }, { onConflict: 'key' });
+    if (error) setError(error.message);
+    else onStaleBeforeChange(value);
+    setStaleSaving(false);
+  }
 
   if (!open) return null;
 
@@ -2524,6 +2574,7 @@ function AdminPanel({ open, onClose, currentUserEmail }) {
               { id: 'fleet', label: 'Fleet', icon: <Icons.Car size={12} /> },
               { id: 'activity', label: 'Aktivita', icon: <Icons.Activity size={12} /> },
               { id: 'backup', label: 'Záloha', icon: <Icons.Download size={12} /> },
+              { id: 'settings', label: 'Nastavení', icon: <Icons.Check size={12} /> },
               { id: 'reset', label: 'Reset', icon: <Icons.Trash size={12} /> },
             ].map(t => (
               <button key={t.id} onClick={() => setTab(t.id)}
@@ -2689,6 +2740,36 @@ function AdminPanel({ open, onClose, currentUserEmail }) {
 
           {/* ===== BACKUP TAB ===== */}
           {tab === 'backup' && <BackupTab currentUserEmail={currentUserEmail} />}
+
+          {/* ===== SETTINGS TAB ===== */}
+          {tab === 'settings' && (
+            <div className="space-y-3">
+              <SectionTitle icon={<Icons.AlertTriangle size={14} />} text="Kontrola vozidel" />
+              <p className="font-mono text-[10px] uppercase tracking-widest text-sasp-glow/60 leading-relaxed">
+                Vozidla, jejichž poslední úprava je starší než zadané datum, mají na kartě štítek „Neověřeno“.
+                Officer ho smaže tlačítkem Ověřeno, nebo úpravou vozidla. Prázdné datum štítek vypne.
+              </p>
+              {error && <div className="font-mono text-[10px] uppercase tracking-widest text-red-400">{error}</div>}
+              <div className="flex items-center gap-2 flex-wrap">
+                <input type="date" value={staleDraft} onChange={(e) => setStaleDraft(e.target.value)}
+                       className="px-3 py-2 rounded-md glass border border-sasp-glow/20 font-mono text-sm text-sasp-ice bg-transparent" />
+                <button disabled={staleSaving || staleDraft === (staleBefore || '')}
+                        onClick={() => saveStaleBefore(staleDraft)}
+                        className="px-3 py-2 rounded-md font-mono text-[11px] uppercase tracking-widest border bg-emerald-500/10 border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/20 transition disabled:opacity-40">
+                  Uložit
+                </button>
+                {staleBefore && (
+                  <button disabled={staleSaving} onClick={() => saveStaleBefore('')}
+                          className="px-3 py-2 rounded-md font-mono text-[11px] uppercase tracking-widest border border-sasp-glow/20 text-sasp-glow/70 hover:text-sasp-glow transition disabled:opacity-40">
+                    Vypnout štítek
+                  </button>
+                )}
+              </div>
+              <div className="font-mono text-[10px] uppercase tracking-widest text-sasp-glow/50">
+                Aktuálně: {staleBefore ? `neověřeno od ${formatCzDate(staleBefore)}` : 'vypnuto'}
+              </div>
+            </div>
+          )}
 
           {/* ===== RESET TAB ===== */}
           {tab === 'reset' && (
@@ -3347,6 +3428,15 @@ function FleetEditor({ open, item, existingNames, onClose, onSaved }) {
 // ============================================================
 const CHANGELOG = [
   {
+    version: '0.9',
+    date: '9. 12. 2026',
+    changes: [
+      { type: 'new', text: 'Štítek „Neověřeno od …“ na kartách vozidel, která nebyla upravena od zadaného data. Výchozí datum je 5. 11. 2026 (od vymazání logu).' },
+      { type: 'new', text: 'Tlačítko Ověřeno na štítku: vozidlo, které je v pořádku, označíš jedním klikem. Zapíše se do logu a štítek zmizí. Zmizí i po úpravě vozidla.' },
+      { type: 'new', text: 'Admin panel → Nastavení: datum pro štítek nastaví admin pro všechny officery, nebo štítek vypne.' },
+    ],
+  },
+  {
     version: '0.8',
     date: '8. 11. 2026',
     changes: [
@@ -3851,6 +3941,7 @@ function App() {
   const [zoomImage, setZoomImage] = useState(null);
   const [pinned, setPinned] = useState(() => loadSet(STORAGE_KEY_PINNED));
   const [showPinnedOnly, setShowPinnedOnly] = useState(false);
+  const [staleBefore, setStaleBefore] = useState('');
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [seenVersion, setSeenVersion] = useState(loadSeenVersion);
   const [changelogFresh, setChangelogFresh] = useState(false);
@@ -3922,6 +4013,35 @@ function App() {
 
     return () => { cancelled = true; supabase.removeChannel(channel); };
   }, [auth.loading, isOfficer]);
+
+  // ----- Datum pro štítek "Neověřeno" (app_settings.stale_before) -----
+  useEffect(() => {
+    if (!supabase || !isOfficer) { setStaleBefore(''); return; }
+    let cancelled = false;
+    supabase.from('app_settings').select('value').eq('key', 'stale_before').maybeSingle()
+      .then(({ data }) => { if (!cancelled) setStaleBefore(data?.value || ''); });
+    const channel = supabase
+      .channel('app-settings-realtime')
+      .on('postgres_changes',
+          { event: '*', schema: 'public', table: 'app_settings' },
+          (payload) => {
+            if (cancelled) return;
+            const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
+            if (row?.key === 'stale_before') setStaleBefore(payload.eventType === 'DELETE' ? '' : (row.value || ''));
+          })
+      .subscribe();
+    return () => { cancelled = true; supabase.removeChannel(channel); };
+  }, [isOfficer]);
+
+  // "Ověřeno": nic se nemění, jen se vozidlo znovu uloží (updated_at se posune a zapíše se do logu).
+  async function verifyVehicle(v) {
+    const { data, error } = await supabase.from('vehicles')
+      .update({ updated_by: auth.session?.user?.email || null })
+      .eq('id', v.id).select().single();
+    if (error) { showToast('Chyba: ' + error.message, 'error'); return; }
+    setVehicles(prev => prev.map(x => x.id === v.id ? data : x));
+    showToast(`Ověřeno: ${v.vehicle}`, 'success');
+  }
 
   const togglePin = useCallback((id) => {
     setPinned(prev => {
@@ -4243,6 +4363,7 @@ function App() {
                 key={v.id} v={v}
                 pinned={pinned.has(v.id)} onTogglePin={() => togglePin(v.id)}
                 onZoom={setZoomImage}
+                staleBefore={staleBefore} onVerify={verifyVehicle}
                 isOfficer={isOfficer}
                 isAdmin={isAdmin}
                 onEdit={(veh) => { setEditorVehicle(veh); setEditorOpen(true); }}
@@ -4301,6 +4422,8 @@ function App() {
             open={adminOpen}
             onClose={() => setAdminOpen(false)}
             currentUserEmail={auth.session?.user?.email}
+            staleBefore={staleBefore}
+            onStaleBeforeChange={setStaleBefore}
           />
         )}
       </AnimatePresence>
