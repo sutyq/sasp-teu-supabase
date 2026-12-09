@@ -822,7 +822,7 @@ function VehicleCard({ v, pinned, onTogglePin, isOfficer, isAdmin, onEdit, onDel
                       className="inline-flex items-center gap-1 px-2 h-6 rounded-md font-mono font-bold text-[10px] tracking-wider uppercase transition
                                  bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/35 disabled:opacity-50">
                 <Icons.Check size={10} />
-                Ověřeno
+                Ověřit
               </button>
             )}
           </div>
@@ -2747,7 +2747,7 @@ function AdminPanel({ open, onClose, currentUserEmail, staleBefore, onStaleBefor
               <SectionTitle icon={<Icons.AlertTriangle size={14} />} text="Kontrola vozidel" />
               <p className="font-mono text-[10px] uppercase tracking-widest text-sasp-glow/60 leading-relaxed">
                 Vozidla, jejichž poslední úprava je starší než zadané datum, mají na kartě štítek „Neověřeno“.
-                Officer ho smaže tlačítkem Ověřeno, nebo úpravou vozidla. Prázdné datum štítek vypne.
+                Officer ho smaže tlačítkem Ověřit, nebo úpravou vozidla. Prázdné datum štítek vypne.
               </p>
               {error && <div className="font-mono text-[10px] uppercase tracking-widest text-red-400">{error}</div>}
               <div className="flex items-center gap-2 flex-wrap">
@@ -3432,7 +3432,7 @@ const CHANGELOG = [
     date: '9. 12. 2026',
     changes: [
       { type: 'new', text: 'Štítek „Neověřeno od …“ na kartách vozidel, která nebyla upravena od zadaného data. Výchozí datum je 5. 11. 2026 (od vymazání logu).' },
-      { type: 'new', text: 'Tlačítko Ověřeno na štítku: vozidlo, které je v pořádku, označíš jedním klikem. Zapíše se do logu a štítek zmizí. Zmizí i po úpravě vozidla.' },
+      { type: 'new', text: 'Tlačítko Ověřit na štítku: vozidlo, které je v pořádku, označíš jedním klikem. Zapíše se do logu a štítek zmizí. Zmizí i po úpravě vozidla.' },
       { type: 'new', text: 'Admin panel → Nastavení: datum pro štítek nastaví admin pro všechny officery, nebo štítek vypne.' },
     ],
   },
@@ -4033,7 +4033,7 @@ function App() {
     return () => { cancelled = true; supabase.removeChannel(channel); };
   }, [isOfficer]);
 
-  // "Ověřeno": nic se nemění, jen se vozidlo znovu uloží (updated_at se posune a zapíše se do logu).
+  // "Ověřit": nic se nemění, jen se vozidlo znovu uloží (updated_at se posune a zapíše se do logu).
   async function verifyVehicle(v) {
     const { data, error } = await supabase.from('vehicles')
       .update({ updated_by: auth.session?.user?.email || null })
