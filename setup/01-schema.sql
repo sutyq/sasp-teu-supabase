@@ -10,7 +10,7 @@
 -- Další soubory (05–10) přidávají admin funkce a pozdější změny. Jejich obsah
 -- už je tady zahrnutý tam, kde ho schéma potřebuje (current_user_is_admin,
 -- hodnost Junior, zamčený log_activity), ale spuštění navíc nic nerozbije.
--- Pořadí pro nové nasazení: 01 → 02 (seed) → 05 → 06 (část 1) → 07 → 08 → 11.
+-- Pořadí pro nové nasazení: 01 → 02 (seed) → 05 → 06 (část 1) → 07 → 08 → 11 → 12.
 -- Tabulka app_settings (datum pro štítek "Neověřeno") je až v 11-app-settings.sql.
 -- Soubory 03, 04 a 09 jsou historické migrace; 01 už je obsahuje.
 -- =====================================================
@@ -30,8 +30,10 @@ create table if not exists vehicles (
   created_at   timestamptz default now(),
   updated_at   timestamptz default now(),
   updated_by   text,                          -- e-mail posledního editora
-  non_locator  boolean not null default false
+  non_locator  boolean not null default false,
+  verified_at  timestamptz                    -- poslední ověření tlačítkem Ověřit (viz 12-vehicles-verified-at.sql)
 );
+alter table vehicles add column if not exists verified_at timestamptz;
 create index if not exists vehicles_tier_idx on vehicles (tier);
 
 -- Response auta (Comet, Dominator, ...). Čtou se dynamicky z DB.
