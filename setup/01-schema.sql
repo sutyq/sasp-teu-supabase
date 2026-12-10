@@ -10,7 +10,7 @@
 -- Další soubory (05–10) přidávají admin funkce a pozdější změny. Jejich obsah
 -- už je tady zahrnutý tam, kde ho schéma potřebuje (current_user_is_admin,
 -- hodnost Junior, zamčený log_activity), ale spuštění navíc nic nerozbije.
--- Pořadí pro nové nasazení: 01 → 02 (seed) → 05 → 06 (část 1) → 07 → 08 → 11 → 12.
+-- Pořadí pro nové nasazení: 01 → 02 (seed) → 05 → 06 (část 1) → 07 → 08 → 11 → 12 → 13.
 -- Tabulka app_settings (datum pro štítek "Neověřeno") je až v 11-app-settings.sql.
 -- Soubory 03, 04 a 09 jsou historické migrace; 01 už je obsahuje.
 -- =====================================================
@@ -92,6 +92,10 @@ returns trigger
 language plpgsql
 as $$
 begin
+  -- revert_vehicle_change() (13-revert-vehicle-change.sql) obnovuje i původní updated_at
+  if coalesce(current_setting('app.restore_updated_at', true), '') = '1' then
+    return new;
+  end if;
   new.updated_at = now();
   return new;
 end;
