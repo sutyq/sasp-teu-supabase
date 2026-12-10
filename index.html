@@ -268,8 +268,11 @@ const ACTION_META = {
 
 // Úprava vozidla, při které se nezměnil žádný obsah (jen updated_at / updated_by) = tlačítko Ověřit.
 const VERIFY_META = { color: '#10b981', label: 'Ověřeno', icon: <Icons.Check size={12} /> };
+// Tlačítko Ověřit existuje od 9. 12. 2026 22:49 UTC; starší úpravy bez změny obsahu ověření nebyly.
+const VERIFY_BUTTON_SINCE = new Date('2026-12-09T22:49:13Z');
 function isVerifyLog(log) {
   if (log.action !== 'update' || log.entity_type !== 'vehicle') return false;
+  if (!log.created_at || new Date(log.created_at) < VERIFY_BUTTON_SINCE) return false;
   const ch = log.changes || {};
   const before = ch.before || ch.old, after = ch.after || ch.new;
   if (!before || !after) return false;
