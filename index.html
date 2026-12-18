@@ -316,7 +316,7 @@ const RANK_META = {
   'Junior': { color: '#64748b', bg: 'bg-slate-600/10',  border: 'border-slate-500/25',  text: 'text-slate-400' },
 };
 
-const APP_VERSION = '0.9.3';
+const APP_VERSION = '0.9.4';
 
 // Datum (RRRR-MM-DD) -> '5. 11. 2026'
 function formatCzDate(v) {
@@ -520,7 +520,7 @@ function ConnectionStatus({ connected, syncing }) {
   );
 }
 
-function AccountMenu({ officer, session, onProfile, onRoster, onAdminPanel, onLogout }) {
+function AccountMenu({ officer, session, onProfile, onRoster, onAdminPanel, onLogout, suggestionCount }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -558,6 +558,7 @@ function AccountMenu({ officer, session, onProfile, onRoster, onAdminPanel, onLo
           {officer.is_admin && (
             <button role="menuitem" onClick={pick(onAdminPanel)} className={`${itemClass} text-amber-300`}>
               <Icons.Shield size={14} /> Admin panel
+              {suggestionCount > 0 && <span className="ml-auto px-1.5 rounded-full bg-amber-500/30 text-amber-300 text-[9px]">{suggestionCount}</span>}
             </button>
           )}
           <button role="menuitem" onClick={pick(onLogout)} className={`${itemClass} text-red-400 border-t border-sasp-glow/10`}>
@@ -569,7 +570,7 @@ function AccountMenu({ officer, session, onProfile, onRoster, onAdminPanel, onLo
   );
 }
 
-function Header({ onChangelog, hasNew, auth, onLogin, onLogout, onAddVehicle, onAdminPanel, onRoster, onProfile, connected, syncing }) {
+function Header({ onChangelog, hasNew, auth, onLogin, onLogout, onAddVehicle, onAdminPanel, onRoster, onProfile, connected, syncing, suggestionCount }) {
   const { officer, session } = auth;
   const isOfficer = !!officer;
 
@@ -613,7 +614,7 @@ function Header({ onChangelog, hasNew, auth, onLogin, onLogout, onAddVehicle, on
             </button>
             <AccountMenu officer={officer} session={session}
                          onProfile={onProfile} onRoster={onRoster}
-                         onAdminPanel={onAdminPanel} onLogout={onLogout} />
+                         onAdminPanel={onAdminPanel} onLogout={onLogout} suggestionCount={suggestionCount} />
           </div>
         ) : (
           <button onClick={onLogin}
@@ -752,8 +753,10 @@ function ImageLightbox({ image, onClose }) {
   );
 }
 
-function VehicleCard({ v, pinned, onTogglePin, isOfficer, isAdmin, onEdit, onDelete, onHistory, onZoom, staleBefore, onVerify }) {
+function VehicleCard({ v, pinned, onTogglePin, isOfficer, isAdmin, onEdit, onDelete, onHistory, onZoom, staleBefore, onVerify, inactiveCars }) {
   const stale = isStale(v, staleBefore);
+  // Auta vyřazená z aktivního poolu se na kartě nezobrazují (data ve vozidle zůstávají)
+  const visibleCars = (cars) => (cars || []).filter(c => !inactiveCars || !inactiveCars.has(c));
   const isNonLocator = !!v.non_locator;
   const tierMeta = TIER_META[v.tier] || TIER_META['A'];
 
@@ -860,13 +863,13 @@ function VehicleCard({ v, pinned, onTogglePin, isOfficer, isAdmin, onEdit, onDel
               <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-amber-300/70">
                 Response jednotky
               </div>
-              {(!v.responses || v.responses.length === 0 || !v.responses[0]?.cars?.length) ? (
+              {(!v.responses || v.responses.length === 0 || visibleCars(v.responses[0]?.cars).length === 0) ? (
                 <div className="text-[10px] font-mono uppercase text-sasp-glow/40 italic">
                   Bez response jednotek
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  {(v.responses[0].cars || []).map((car, i) => (
+                  {visibleCars(v.responses[0].cars).map((car, i) => (
                     <span key={i} className="px-2 py-1 rounded-md font-mono text-[10px] uppercase tracking-wider font-semibold
                                             bg-amber-500/15 border border-amber-400/35 text-amber-200">
                       {car}
@@ -886,7 +889,7 @@ function VehicleCard({ v, pinned, onTogglePin, isOfficer, isAdmin, onEdit, onDel
                 </div>
               ) : (
                 v.responses.map((r) => (
-                  <TierResponseRow key={r.tier} tier={r.tier} cars={r.cars || []} />
+                  <TierResponseRow key={r.tier} tier={r.tier} cars={visibleCars(r.cars)} />
                 ))
               )}
             </>
@@ -1287,7 +1290,7 @@ function LoginModal({ open, onClose }) {
 // ============================================================
 // VEHICLE EDITOR MODAL (Add + Edit)
 // ============================================================
-function VehicleEditor({ open, vehicle, onClose, onSave, isUploading, responseVehicles }) {
+function VehicleEditor({ open, vehicle, onClose, onSave, isUploading, responseVehicles, isAdmin }) {
   const isEdit = !!vehicle;
 
   const [form, setForm] = useState(() => ({
@@ -1396,7 +1399,7 @@ function VehicleEditor({ open, vehicle, onClose, onSave, isUploading, responseVe
     setError('');
     if (!form.vehicle.trim()) { setError('Název vozidla je povinný'); return; }
     if (!form.id.trim()) { setError('ID je povinné'); return; }
-    if (!form.non_locator && form.responses.length === 0) {
+    if (!form.non_locator && isAdmin && form.responses.length === 0) {
       setError('Přidej alespoň jednu response variantu');
       return;
     }
@@ -1575,8 +1578,13 @@ function VehicleEditor({ open, vehicle, onClose, onSave, isUploading, responseVe
           ) : (
             /* Locator: tier-based responses matrix */
             <div className="space-y-3">
+              {!isAdmin && (
+                <p className="font-mono text-[10px] uppercase tracking-widest text-amber-300/80 leading-relaxed">
+                  Response u lokátorů nastavují admini. Co tu vyplníš, se po uložení odešle adminům jako návrh ke schválení.
+                </p>
+              )}
               <div className="flex items-center justify-between">
-                <label className="font-mono text-[10px] uppercase tracking-widest text-sasp-glow/60">Response podle tieru lokátoru</label>
+                <label className="font-mono text-[10px] uppercase tracking-widest text-sasp-glow/60">{isAdmin ? 'Response podle tieru lokátoru' : 'Navrhované response podle tieru'}</label>
                 {form.responses.length < 4 && (
                   <button type="button" onClick={addResponseRow}
                           className="flex items-center gap-1 px-2 py-1 rounded-md glass border border-sasp-glow/20 font-mono text-[10px] uppercase tracking-widest text-sasp-glow/80 hover:text-sasp-glow hover:border-sasp-glow/50 transition">
@@ -2299,7 +2307,7 @@ function BackupTab({ currentUserEmail }) {
 // ============================================================
 // ADMIN PANEL - správa officerů + audit log
 // ============================================================
-function AdminPanel({ open, onClose, currentUserEmail, staleBefore, onStaleBeforeChange }) {
+function AdminPanel({ open, onClose, currentUserEmail, staleBefore, onStaleBeforeChange, suggestions, vehicles }) {
   const [tab, setTab] = useState('officers');  // 'officers' | 'activity'
   const [staleDraft, setStaleDraft] = useState('');
   const [staleSaving, setStaleSaving] = useState(false);
@@ -2663,6 +2671,7 @@ function AdminPanel({ open, onClose, currentUserEmail, staleBefore, onStaleBefor
           <div className="flex gap-1 px-4 md:px-6 -mb-px">
             {[
               { id: 'officers', label: 'Officeři', icon: <Icons.Shield size={12} /> },
+              { id: 'suggestions', label: 'Návrhy', icon: <Icons.Edit size={12} /> },
               { id: 'fleet', label: 'Fleet', icon: <Icons.Car size={12} /> },
               { id: 'activity', label: 'Aktivita', icon: <Icons.Activity size={12} /> },
               { id: 'backup', label: 'Záloha', icon: <Icons.Download size={12} /> },
@@ -2678,6 +2687,9 @@ function AdminPanel({ open, onClose, currentUserEmail, staleBefore, onStaleBefor
                 <span>{t.label}</span>
                 {t.id === 'activity' && logTotal > 0 && (
                   <span className="px-1.5 rounded-full bg-sasp-glow/20 text-[9px]">{logTotal}</span>
+                )}
+                {t.id === 'suggestions' && suggestions.items.length > 0 && (
+                  <span className="px-1.5 rounded-full bg-amber-500/30 text-amber-300 text-[9px]">{suggestions.items.length}</span>
                 )}
                 {t.id === 'officers' && pending.length > 0 && (
                   <span className="px-1.5 rounded-full bg-amber-500/30 text-amber-300 text-[9px]">{pending.length}</span>
@@ -3012,6 +3024,10 @@ function AdminPanel({ open, onClose, currentUserEmail, staleBefore, onStaleBefor
             </div>
           )}
 
+          {tab === 'suggestions' && (
+            <SuggestionsTab suggestions={suggestions} vehicles={vehicles} />
+          )}
+
           {/* ===== FLEET TAB ===== */}
           {tab === 'fleet' && (
             <FleetManagementTab currentUserEmail={currentUserEmail} />
@@ -3073,6 +3089,82 @@ function AdminPanel({ open, onClose, currentUserEmail, staleBefore, onStaleBefor
     </motion.div>
   );
 }
+
+// ============================================================
+// RESPONSE SUGGESTIONS (officer navrhuje, admin schvaluje)
+// ============================================================
+// =====================================================
+function useResponseSuggestions(enabled) {
+  const [items, setItems] = useState([]);
+
+  const reload = useCallback(async () => {
+    const { data } = await supabase.from('response_suggestions')
+      .select('*').eq('status', 'pending').order('created_at');
+    setItems(data || []);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) { setItems([]); return; }
+    reload();
+    const ch = supabase.channel('response-suggestions')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'response_suggestions' }, reload)
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [enabled, reload]);
+
+  return { items, reload };
+}
+
+function SuggestionsTab({ suggestions, vehicles }) {
+  const [busyId, setBusyId] = useState(null);
+  const [error, setError] = useState('');
+
+  async function resolve(id, approve) {
+    setBusyId(id); setError('');
+    const { error: err } = await supabase.rpc('resolve_response_suggestion', { p_id: id, p_approve: approve });
+    if (err) setError(err.message);
+    await suggestions.reload();
+    setBusyId(null);
+  }
+
+  const fmt = (rs) => (rs && rs.length > 0)
+    ? rs.map(r => `${r.tier}: ${(r.cars || []).join(', ') || '—'}`).join(' · ')
+    : '—';
+
+  return (
+    <div className="space-y-3">
+      <SectionTitle icon={<Icons.Edit size={14} />} text={`Návrhy response (${suggestions.items.length})`} />
+      {error && <div className="p-3 rounded-md border border-red-400/30 bg-red-500/10 text-red-300 text-sm font-mono">{error}</div>}
+      {suggestions.items.length === 0 && (
+        <div className="text-sasp-glow/50 font-mono text-[11px] uppercase tracking-widest py-6 text-center">Žádné návrhy ke schválení</div>
+      )}
+      {suggestions.items.map(s => {
+        const veh = vehicles.find(v => v.id === s.vehicle_id);
+        return (
+          <div key={s.id} className="rounded-md glass p-3 border border-sasp-glow/15 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-display font-bold tracking-wider text-sasp-ice">{veh?.vehicle || s.vehicle_id}</div>
+              <div className="font-mono text-[10px] text-sasp-glow/50">{s.created_by}</div>
+            </div>
+            <div className="font-mono text-[11px] text-sasp-ice/70">Teď: <span className="text-sasp-ice">{fmt(veh?.responses)}</span></div>
+            <div className="font-mono text-[11px] text-amber-300">Návrh: <span className="text-amber-100">{fmt(s.responses)}</span></div>
+            <div className="flex gap-2 justify-end">
+              <button disabled={busyId === s.id} onClick={() => resolve(s.id, false)}
+                      className="px-3 py-1.5 rounded-md glass border border-red-400/40 font-mono text-[10px] uppercase tracking-widest text-red-300 hover:border-red-400/70 transition disabled:opacity-50">
+                Zamítnout
+              </button>
+              <button disabled={busyId === s.id} onClick={() => resolve(s.id, true)}
+                      className="px-3 py-1.5 rounded-md border bg-emerald-500/10 border-emerald-400/40 font-mono text-[10px] uppercase tracking-widest text-emerald-300 hover:bg-emerald-500/20 transition disabled:opacity-50">
+                Schválit
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ============================================================
 // FLEET MANAGEMENT TAB (response_vehicles CRUD)
 // ============================================================
@@ -3521,6 +3613,16 @@ function FleetEditor({ open, item, existingNames, onClose, onSaved }) {
 // CHANGELOG
 // ============================================================
 const CHANGELOG = [
+  {
+    version: '0.9.4',
+    date: '18. 12. 2026',
+    changes: [
+      { type: 'new', text: 'Response u lokátorů nastavují jen admini. Officer je v editoru může vyplnit jako návrh, admin ho schválí nebo zamítne v Admin panelu → Návrhy. Hlídá to i databáze.' },
+      { type: 'change', text: 'Response auto vyřazené z aktivního poolu (Admin panel → Fleet) se přestane zobrazovat na kartách vozidel. Po opětovném zapnutí se vrátí.' },
+      { type: 'change', text: 'Aktuální pool: STX, Sentinel GTS-R, Vigero, Solace, Dominator SPI a Comet.' },
+      { type: 'change', text: 'Smazáno 16 lokátorů, které už nejsou v seznamu lokátorů na serveru.' },
+    ],
+  },
   {
     version: '0.9.3',
     date: '10. 12. 2026',
@@ -4047,6 +4149,8 @@ function App() {
   const isAdmin = !!auth.officer?.is_admin;
 
   const { fleet: responseFleet, activeNames: activeResponseNames } = useResponseVehicles();
+  const inactiveCars = useMemo(() => new Set(responseFleet.filter(r => !r.active).map(r => r.name)), [responseFleet]);
+  const suggestions = useResponseSuggestions(isAdmin);
 
   const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -4203,7 +4307,17 @@ function App() {
         updated_by: auth.session?.user?.email || null,
       };
 
-      const isEdit = vehicles.some(v => v.id === form.id);
+      const existing = vehicles.find(v => v.id === form.id);
+      const isEdit = !!existing;
+
+      // Response u lokátorů smí měnit jen admin (hlídá i DB trigger). Officer pošle návrh.
+      let suggested = null;
+      if (!isAdmin && !form.non_locator) {
+        const before = (existing && !existing.non_locator) ? existing.responses : [];
+        if (JSON.stringify(form.responses) !== JSON.stringify(before)) suggested = form.responses;
+        payload.responses = before;
+      }
+
       if (isEdit) {
         const { error } = await supabase.from('vehicles').update(payload).eq('id', form.id);
         if (error) throw error;
@@ -4211,7 +4325,14 @@ function App() {
         const { error } = await supabase.from('vehicles').insert(payload);
         if (error) throw error;
       }
-      showToast(isEdit ? 'Uloženo' : 'Vytvořeno', 'success');
+      if (suggested) {
+        const me = auth.session?.user?.email;
+        await supabase.from('response_suggestions').delete().eq('vehicle_id', form.id).eq('created_by', me).eq('status', 'pending');
+        const { error } = await supabase.from('response_suggestions')
+          .insert({ vehicle_id: form.id, responses: suggested, created_by: me });
+        if (error) throw error;
+      }
+      showToast(suggested ? 'Uloženo, response čeká na schválení adminem' : (isEdit ? 'Uloženo' : 'Vytvořeno'), 'success');
     } catch (e) {
       showToast('Chyba: ' + e.message, 'error');
       throw e;  // re-throw so editor shows the error
@@ -4345,6 +4466,7 @@ function App() {
         onLogout={handleLogout}
         onAddVehicle={() => { setEditorVehicle(null); setEditorOpen(true); }}
         onAdminPanel={() => setAdminOpen(true)}
+        suggestionCount={suggestions.items.length}
         onRoster={() => setRosterOpen(true)}
         onProfile={() => setProfileOpen(true)}
         connected={connected}
@@ -4483,6 +4605,7 @@ function App() {
                 pinned={pinned.has(v.id)} onTogglePin={() => togglePin(v.id)}
                 onZoom={setZoomImage}
                 staleBefore={staleBefore} onVerify={setConfirmVerify}
+                inactiveCars={inactiveCars}
                 isOfficer={isOfficer}
                 isAdmin={isAdmin}
                 onEdit={(veh) => { setEditorVehicle(veh); setEditorOpen(true); }}
@@ -4543,6 +4666,8 @@ function App() {
             currentUserEmail={auth.session?.user?.email}
             staleBefore={staleBefore}
             onStaleBeforeChange={setStaleBefore}
+            suggestions={suggestions}
+            vehicles={vehicles}
           />
         )}
       </AnimatePresence>
@@ -4554,6 +4679,7 @@ function App() {
             vehicle={editorVehicle}
             isUploading={syncing}
             responseVehicles={activeResponseNames}
+            isAdmin={isAdmin}
             onClose={() => { setEditorOpen(false); setEditorVehicle(null); }}
             onSave={saveVehicle}
           />
