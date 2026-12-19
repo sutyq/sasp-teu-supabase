@@ -316,7 +316,7 @@ const RANK_META = {
   'Junior': { color: '#64748b', bg: 'bg-slate-600/10',  border: 'border-slate-500/25',  text: 'text-slate-400' },
 };
 
-const APP_VERSION = '0.9.5';
+const APP_VERSION = '0.9.6';
 
 const STORAGE_KEY_PINNED = 'teu_pinned_v1';
 const STORAGE_KEY_SEEN_VERSION = 'teu_seen_version_v1';
@@ -1546,7 +1546,9 @@ function VehicleEditor({ open, vehicle, onClose, onSave, isUploading, responseVe
             <div className="space-y-3">
               {!isAdmin && (
                 <p className="font-mono text-[10px] uppercase tracking-widest text-amber-300/80 leading-relaxed">
-                  Response u lokátorů nastavují admini. Co tu vyplníš, se po uložení odešle adminům jako návrh ke schválení.
+                  {isEdit
+                    ? 'Response u lokátorů nastavují admini. Co tu vyplníš, se po uložení odešle adminům jako návrh ke schválení.'
+                    : 'Nový lokátor se po odeslání nezobrazí. Celé auto včetně response čeká na schválení adminem.'}
                 </p>
               )}
               <div className="flex items-center justify-between">
@@ -1628,7 +1630,7 @@ function VehicleEditor({ open, vehicle, onClose, onSave, isUploading, responseVe
             <button type="button" onClick={handleSave} disabled={isUploading}
                     className="px-4 py-2 rounded-md font-mono text-[11px] uppercase tracking-widest transition bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 hover:border-emerald-400/70 disabled:opacity-50 flex items-center gap-2">
               {isUploading ? <Icons.Loader size={12} /> : <Icons.Check size={12} />}
-              <span>{isUploading ? 'Ukládám...' : (isEdit ? 'Uložit změny' : 'Vytvořit')}</span>
+              <span>{isUploading ? 'Ukládám...' : (isEdit ? 'Uložit změny' : (!isAdmin && !form.non_locator ? 'Odeslat ke schválení' : 'Vytvořit'))}</span>
             </button>
           </div>
         </div>
@@ -3061,14 +3063,22 @@ function SuggestionsTab({ suggestions, vehicles }) {
         <div className="text-sasp-glow/50 font-mono text-[11px] uppercase tracking-widest py-6 text-center">Žádné návrhy ke schválení</div>
       )}
       {suggestions.items.map(s => {
-        const veh = vehicles.find(v => v.id === s.vehicle_id);
+        const nv = s.new_vehicle;
+        const veh = nv ? null : vehicles.find(v => v.id === s.vehicle_id);
         return (
           <div key={s.id} className="rounded-md glass p-3 border border-sasp-glow/15 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="font-display font-bold tracking-wider text-sasp-ice">{veh?.vehicle || s.vehicle_id}</div>
+              <div className="font-display font-bold tracking-wider text-sasp-ice">
+                {nv ? nv.vehicle : (veh?.vehicle || s.vehicle_id)}
+                {nv && <span className="ml-2 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[9px] uppercase tracking-widest align-middle">Nové auto · {nv.tier}</span>}
+              </div>
               <div className="font-mono text-[10px] text-sasp-glow/50">{s.created_by}</div>
             </div>
-            <div className="font-mono text-[11px] text-sasp-ice/70">Teď: <span className="text-sasp-ice">{fmt(veh?.responses)}</span></div>
+            {nv && /^https?:/.test(nv.image || '') && (
+              <img src={nv.image} alt="" className="w-full max-h-40 object-cover rounded-md border border-sasp-glow/15" />
+            )}
+            {nv && nv.notes && <div className="font-mono text-[11px] text-sasp-ice/70">Poznámka: <span className="text-sasp-ice">{nv.notes}</span></div>}
+            {!nv && <div className="font-mono text-[11px] text-sasp-ice/70">Teď: <span className="text-sasp-ice">{fmt(veh?.responses)}</span></div>}
             <div className="font-mono text-[11px] text-amber-300">Návrh: <span className="text-amber-100">{fmt(s.responses)}</span></div>
             <div className="flex gap-2 justify-end">
               <button disabled={busyId === s.id} onClick={() => resolve(s.id, false)}
@@ -3535,6 +3545,13 @@ function FleetEditor({ open, item, existingNames, onClose, onSaved }) {
 // CHANGELOG
 // ============================================================
 const CHANGELOG = [
+  {
+    version: '0.9.6',
+    date: '19. 12. 2026',
+    changes: [
+      { type: 'change', text: 'Nový lokátor, který přidá officer, se nezobrazí hned. Celé auto včetně response čeká na schválení adminem v Admin panelu → Návrhy. Nové non-lokátory se přidávají beze změny.' },
+    ],
+  },
   {
     version: '0.9.5',
     date: '18. 12. 2026',
@@ -4209,6 +4226,20 @@ function App() {
 
       const existing = vehicles.find(v => v.id === form.id);
       const isEdit = !!existing;
+
+      // Nový lokátor od neadmina se do tabulky vehicles nezapíše, jde celý jako návrh ke schválení.
+      if (!isAdmin && !form.non_locator && !isEdit) {
+        const me = auth.session?.user?.email;
+        await supabase.from('response_suggestions').delete().eq('new_vehicle->>id', form.id).eq('created_by', me).eq('status', 'pending');
+        const { error } = await supabase.from('response_suggestions').insert({
+          new_vehicle: { id: payload.id, vehicle: payload.vehicle, tier: payload.tier, notes: payload.notes, image: payload.image },
+          responses: form.responses,
+          created_by: me,
+        });
+        if (error) throw error;
+        showToast('Nový lokátor čeká na schválení adminem', 'success');
+        return;
+      }
 
       // Response u lokátorů smí měnit jen admin (hlídá i DB trigger). Officer pošle návrh.
       let suggested = null;
