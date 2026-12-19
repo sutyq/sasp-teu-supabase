@@ -316,7 +316,7 @@ const RANK_META = {
   'Junior': { color: '#64748b', bg: 'bg-slate-600/10',  border: 'border-slate-500/25',  text: 'text-slate-400' },
 };
 
-const APP_VERSION = '0.9.6';
+const APP_VERSION = '0.9.7';
 
 const STORAGE_KEY_PINNED = 'teu_pinned_v1';
 const STORAGE_KEY_SEEN_VERSION = 'teu_seen_version_v1';
@@ -1630,7 +1630,7 @@ function VehicleEditor({ open, vehicle, onClose, onSave, isUploading, responseVe
             <button type="button" onClick={handleSave} disabled={isUploading}
                     className="px-4 py-2 rounded-md font-mono text-[11px] uppercase tracking-widest transition bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 hover:border-emerald-400/70 disabled:opacity-50 flex items-center gap-2">
               {isUploading ? <Icons.Loader size={12} /> : <Icons.Check size={12} />}
-              <span>{isUploading ? 'Ukládám...' : (isEdit ? 'Uložit změny' : (!isAdmin && !form.non_locator ? 'Odeslat ke schválení' : 'Vytvořit'))}</span>
+              <span>{isUploading ? 'Ukládám...' : (!isAdmin && !form.non_locator ? 'Poslat návrh' : (isEdit ? (isAdmin ? 'Upravit' : 'Uložit změny') : 'Vytvořit'))}</span>
             </button>
           </div>
         </div>
@@ -3545,6 +3545,13 @@ function FleetEditor({ open, item, existingNames, onClose, onSaved }) {
 // CHANGELOG
 // ============================================================
 const CHANGELOG = [
+  {
+    version: '0.9.7',
+    date: '19. 12. 2026',
+    changes: [
+      { type: 'change', text: 'Tlačítko v editoru vozidla: admin vidí Vytvořit a Upravit, officer u lokátoru Poslat návrh.' },
+    ],
+  },
   {
     version: '0.9.6',
     date: '19. 12. 2026',
